@@ -24,6 +24,7 @@
 #include <stdio.h>
 #include "FreeRTOS.h"
 #include "task.h"
+#include <string.h>
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -42,6 +43,7 @@
 /* USER CODE END PM */
 
 /* Private variables ---------------------------------------------------------*/
+UART_HandleTypeDef huart2;
 
 /* USER CODE BEGIN PV */
 
@@ -50,6 +52,7 @@
 /* Private function prototypes -----------------------------------------------*/
 void SystemClock_Config(void);
 static void MX_GPIO_Init(void);
+static void MX_USART2_UART_Init(void);
 /* USER CODE BEGIN PFP */
 void yellow_led_toggler(void * para);
 void green_led_toggler(void * para);
@@ -93,7 +96,9 @@ int main(void)
 
   /* Initialize all configured peripherals */
   MX_GPIO_Init();
+  MX_USART2_UART_Init();
   /* USER CODE BEGIN 2 */
+  printf("FreeRTOS Started\r\n");
   status = xTaskCreate( yellow_led_toggler,"yello_led_blink",200,NULL,1,&yellow_led_handle);
   configASSERT(status == pdPASS);
   next_notify_handle =yellow_led_handle;
@@ -162,6 +167,39 @@ void SystemClock_Config(void)
 }
 
 /**
+  * @brief USART2 Initialization Function
+  * @param None
+  * @retval None
+  */
+static void MX_USART2_UART_Init(void)
+{
+
+  /* USER CODE BEGIN USART2_Init 0 */
+
+  /* USER CODE END USART2_Init 0 */
+
+  /* USER CODE BEGIN USART2_Init 1 */
+
+  /* USER CODE END USART2_Init 1 */
+  huart2.Instance = USART2;
+  huart2.Init.BaudRate = 115200;
+  huart2.Init.WordLength = UART_WORDLENGTH_8B;
+  huart2.Init.StopBits = UART_STOPBITS_1;
+  huart2.Init.Parity = UART_PARITY_NONE;
+  huart2.Init.Mode = UART_MODE_TX_RX;
+  huart2.Init.HwFlowCtl = UART_HWCONTROL_NONE;
+  huart2.Init.OverSampling = UART_OVERSAMPLING_16;
+  if (HAL_UART_Init(&huart2) != HAL_OK)
+  {
+    Error_Handler();
+  }
+  /* USER CODE BEGIN USART2_Init 2 */
+
+  /* USER CODE END USART2_Init 2 */
+
+}
+
+/**
   * @brief GPIO Initialization Function
   * @param None
   * @retval None
@@ -191,14 +229,6 @@ static void MX_GPIO_Init(void)
   GPIO_InitStruct.Pull = GPIO_NOPULL;
   HAL_GPIO_Init(GPIOC, &GPIO_InitStruct);
 
-  /*Configure GPIO pins : USART_TX_Pin USART_RX_Pin */
-  GPIO_InitStruct.Pin = USART_TX_Pin|USART_RX_Pin;
-  GPIO_InitStruct.Mode = GPIO_MODE_AF_PP;
-  GPIO_InitStruct.Pull = GPIO_NOPULL;
-  GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
-  GPIO_InitStruct.Alternate = GPIO_AF7_USART2;
-  HAL_GPIO_Init(GPIOA, &GPIO_InitStruct);
-
   /*Configure GPIO pin : LD2_Pin */
   GPIO_InitStruct.Pin = LD2_Pin;
   GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
@@ -223,10 +253,14 @@ void yellow_led_toggler(void * para){
 	BaseType_t status;
 	while(1){
 		HAL_GPIO_TogglePin(LED_YELLOW_Port,LED_YELLOW_Pin);
-		vTaskDelay(pdMS_TO_TICKS(1000));
+		printf("Yellow led toggle\r\n");
+		vTaskDelay(pdMS_TO_TICKS(500));
 		status=xTaskNotifyWait(0,0,NULL,pdMS_TO_TICKS(1000));
 		if (status == pdTRUE){
+			printf("yellow task notify\r\n");
+			vTaskSuspendAll();
 			next_notify_handle = green_led_handle;
+			xTaskResumeAll();
 			HAL_GPIO_WritePin(LED_YELLOW_Port, LED_YELLOW_Pin, GPIO_PIN_SET);
 			vTaskDelete(NULL);
 		}
@@ -236,29 +270,48 @@ void green_led_toggler(void * para){
 	BaseType_t status;
 	while(1){
 		HAL_GPIO_TogglePin(LD2_GPIO_Port,LD2_Pin);
-		vTaskDelay(pdMS_TO_TICKS(500));
+		printf("green led toggle\r\n");
+		vTaskDelay(pdMS_TO_TICKS(250));
 		status=xTaskNotifyWait(0,0,NULL,pdMS_TO_TICKS(1000));
 		if (status == pdTRUE){
+			printf("green task notify\r\n");
 			HAL_GPIO_WritePin(LD2_GPIO_Port, LD2_Pin, GPIO_PIN_SET);
+			vTaskSuspendAll();
 			next_notify_handle=NULL;
+			xTaskResumeAll();
 			vTaskDelete(NULL);
 			vTaskDelete(pushbutton_handle);
 		}
 	}
 }
 void push_button_ctrl_function(void * para){
-	uint8_t read_btn;
-	uint8_t prev_read;
+	uint8_t read_btn=1;
+	uint8_t prev_read=1;
+	printf("Push button started\r\n");
 
 	while(1){
 		read_btn = HAL_GPIO_ReadPin(PUSH_BTN_Port,PUSH_BTN_Pin);
-		if(read_btn){
-			if(!prev_read)
+		if(!read_btn){
+			printf("Button pressed\r\n");
+			if(prev_read){
 				xTaskNotify(next_notify_handle,0,eNoAction);
-			prev_read= read_btn;
+				printf("push btoon notify\r\n");
+				vTaskDelay(pdMS_TO_TICKS(1000));
+			}
 		}
+		prev_read= read_btn;
 		vTaskDelay(pdMS_TO_TICKS(10));
 	}
+}
+
+int _write(int file, char *ptr, int len)
+{
+    HAL_UART_Transmit(&huart2,
+                      (uint8_t*)ptr,
+                      len,
+                      HAL_MAX_DELAY);
+
+    return len;
 }
 /* USER CODE END 4 */
 
